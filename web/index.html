@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ctext y='26' font-size='26'%3E%E2%86%95%EF%B8%8F%3C/text%3E%3C/svg%3E">
+<title>Resorter — rank a list by comparing two things at a time</title>
+<meta name="description" content="Rank any list by answering 'which of these two?' a few times. Runs Gwern's resorter R script entirely in your browser. Nothing to install.">
+<!-- GitHub Pages can't send COOP/COEP headers, and webR's SharedArrayBuffer
+     channel (the only one that supports blocking input) needs cross-origin
+     isolation. coi-serviceworker synthesises the headers and reloads once on
+     first visit. These options are functions, not booleans -- see its source. -->
+<script>window.coi = { coepCredentialless: () => true, quiet: true };</script>
+<script src="coi-serviceworker.js"></script>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #fbfaf8; --fg: #1a1a1a; --muted: #6b6b6b; --line: #e2ded8;
+    --card: #ffffff; --accent: #7c4dff; --accent-fg: #ffffff;
+    --ok: #2e7d32; --warn: #b45309; --shadow: 0 1px 2px rgba(0,0,0,.06), 0 8px 24px rgba(0,0,0,.05);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #16151a; --fg: #ececf1; --muted: #9a97a5; --line: #2f2d38;
+      --card: #201f26; --accent: #a68bff; --accent-fg: #16151a;
+      --ok: #7bc47f; --warn: #e0a45e; --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.35);
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 16px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-text-size-adjust: 100%;
+  }
+  .wrap { max-width: 720px; margin: 0 auto; padding: 32px 20px 80px; }
+  header h1 { font-size: 1.6rem; margin: 0 0 6px; letter-spacing: -.02em; }
+  header p { margin: 0 0 24px; color: var(--muted); }
+  header a { color: inherit; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+    padding: 20px; box-shadow: var(--shadow);
+  }
+  label { display: block; font-weight: 600; margin-bottom: 6px; }
+  .hint { color: var(--muted); font-size: .875rem; margin: 6px 0 0; }
+  textarea {
+    width: 100%; min-height: 190px; padding: 12px 14px; border-radius: 10px;
+    border: 1px solid var(--line); background: var(--bg); color: var(--fg);
+    font: 15px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; resize: vertical;
+  }
+  textarea:focus-visible, select:focus-visible, button:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px;
+  }
+  select { padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: inherit; }
+  button {
+    font: inherit; cursor: pointer; border-radius: 10px; border: 1px solid var(--line);
+    background: var(--card); color: var(--fg); padding: 10px 16px;
+  }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); font-weight: 600; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .row.between { justify-content: space-between; }
+  .spacer { flex: 1 1 auto; }
+
+  /* boot status */
+  #boot { display: flex; gap: 10px; align-items: center; margin-bottom: 16px; font-size: .9rem; color: var(--muted); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--warn); flex: none; }
+  .dot.ready { background: var(--ok); }
+  .dot.busy { animation: pulse 1.1s ease-in-out infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1 } 50% { opacity: .25 } }
+  @media (prefers-reduced-motion: reduce) { .dot.busy { animation: none } }
+
+  /* comparison */
+  .question { text-align: center; color: var(--muted); margin: 4px 0 18px; }
+  .choices { display: grid; gap: 12px; grid-template-columns: 1fr 1fr; }
+  @media (max-width: 560px) { .choices { grid-template-columns: 1fr; } }
+  .choice {
+    min-height: 128px; padding: 20px 18px; font-size: 1.15rem; font-weight: 600;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 8px; text-align: center; overflow-wrap: anywhere; line-height: 1.35;
+  }
+  .choice .key { font-size: .7rem; font-weight: 500; color: var(--muted); letter-spacing: .06em; text-transform: uppercase; }
+  .bar { height: 6px; border-radius: 999px; background: var(--line); overflow: hidden; margin: 20px 0 8px; }
+  .bar > i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .25s ease; }
+
+  /* results */
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); }
+  th { font-size: .78rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  td.rank { width: 1%; white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
+  td.stars { width: 1%; white-space: nowrap; color: var(--accent); font-size: 1.05rem; }
+  .error { border-color: var(--warn); }
+  .error h2 { margin-top: 0; font-size: 1.05rem; color: var(--warn); }
+  details { margin-top: 22px; }
+  summary { cursor: pointer; color: var(--muted); font-size: .875rem; }
+  pre#rlog {
+    white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto;
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 12px; font-size: .8rem; margin-top: 10px;
+  }
+  footer { margin-top: 36px; color: var(--muted); font-size: .85rem; }
+  footer a { color: inherit; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <h1>Resorter</h1>
+    <p>Rank a list by answering “which of these two?” a handful of times. Nothing to install — the
+       real <a href="https://gwern.net/resorter">resorter</a> R script runs right here in your browser.</p>
+  </header>
+
+  <div id="boot"><span class="dot busy" id="bootdot"></span><span id="bootmsg">Starting R…</span></div>
+
+  <!-- ── input ───────────────────────────────────────────────────────── -->
+  <section id="view-input" class="card">
+    <label for="items">Your list — one item per line</label>
+    <textarea id="items" spellcheck="false" placeholder="Inky&#10;Pinky&#10;Blinky&#10;Clyde"></textarea>
+    <p class="hint" id="count">0 items</p>
+    <div class="row between" style="margin-top:16px">
+      <div class="row">
+        <label for="levels" style="margin:0;font-weight:500">Rate out of</label>
+        <select id="levels">
+          <option value="3">3</option>
+          <option value="5" selected>5</option>
+          <option value="7">7</option>
+          <option value="10">10</option>
+        </select>
+      </div>
+      <div class="row">
+        <button type="button" id="example">Use the example</button>
+        <button type="button" id="start" class="primary" disabled>Start</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── comparison ──────────────────────────────────────────────────── -->
+  <section id="view-compare" class="card" hidden>
+    <p class="question">Which is better?</p>
+    <div class="choices">
+      <button type="button" class="choice" id="choice-a"><span id="a-text"></span><span class="key">press 1</span></button>
+      <button type="button" class="choice" id="choice-b"><span id="b-text"></span><span class="key">press 3</span></button>
+    </div>
+    <div class="bar"><i id="bar"></i></div>
+    <div class="row between">
+      <span class="hint" id="progress"></span>
+      <div class="row">
+        <button type="button" id="tied">Tied <span class="hint">(2)</span></button>
+        <button type="button" id="skip">Skip</button>
+        <button type="button" id="finish">Finish now</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── results ─────────────────────────────────────────────────────── -->
+  <section id="view-results" class="card" hidden>
+    <div class="row between" style="margin-bottom:14px">
+      <strong>Your ranking</strong>
+      <div class="row">
+        <button type="button" id="copy">Copy</button>
+        <button type="button" id="download" class="primary">Download CSV</button>
+      </div>
+    </div>
+    <table><thead><tr><th>#</th><th>Item</th><th>Rating</th></tr></thead><tbody id="results"></tbody></table>
+    <div class="row" style="margin-top:18px"><button type="button" id="again">Rank another list</button></div>
+  </section>
+
+  <!-- ── error ───────────────────────────────────────────────────────── -->
+  <section id="view-error" class="card error" hidden>
+    <h2>Something went wrong</h2>
+    <p id="errmsg" class="hint"></p>
+    <div class="row" style="margin-top:14px"><button type="button" onclick="location.reload()">Reload the page</button></div>
+  </section>
+
+  <details>
+    <summary>Show R output</summary>
+    <pre id="rlog"></pre>
+  </details>
+
+  <footer>
+    <a href="https://gwern.net/resorter">Original algorithm &amp; script by Gwern</a> ·
+    <a href="https://github.com/hiAndrewQuinn/resorter">resorter.r (unmodified)</a> ·
+    <a href="https://docs.r-wasm.org/webr/latest/">R in the browser via webR</a>
+  </footer>
+
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

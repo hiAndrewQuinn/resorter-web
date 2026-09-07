@@ -1,0 +1,48 @@
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    # Pick up any upstream changes to resorter.r once a week.
+    - cron: '0 5 * * 1'
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch resorter.r from upstream
+        env:
+          # A commit SHA here pins the exact script that gets deployed.
+          RESORTER_REF: main
+        run: ./fetch-resorter.sh
+
+      - name: Check it is the unmodified upstream script
+        run: |
+          test -s web/resorter.r
+          grep -q 'BradleyTerry2' web/resorter.r
+          grep -q 'Resorting complete' web/resorter.r
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+
+      - id: deployment
+        uses: actions/deploy-pages@v4
