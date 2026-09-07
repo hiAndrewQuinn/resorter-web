@@ -8,6 +8,10 @@ const WEBR_VERSION = 'v0.6.0';   // pinned deliberately; bump only after testing
 const IN_CSV = '/in.csv';
 const OUT_CSV = '/out.csv';
 
+const MAX_FILE_BYTES = 1 << 20;   // 1 MB; a list of names is a few KB at most
+const MAX_LINES = 5000;           // n·log(n) questions gets silly long well before this
+const DROP_HELP = 'Or drag a text file onto the box — it is read here in your browser and never uploaded.';
+
 const $ = (id) => document.getElementById(id);
 const views = ['input', 'compare', 'results', 'error'];
 const show = (name) => views.forEach((v) => { $('view-' + v).hidden = v !== name; });
@@ -184,6 +188,85 @@ function toCsv(items) {
   return items.map((s) => '"' + s.replace(/"/g, '""') + '"').join('\n') + '\n';
 }
 
+// ── loading a list from a file ──────────────────────────────────────────────
+//
+// Everything here happens in the page: Blob.text() reads from the user's disk
+// and the bytes go straight into the textarea. Nothing is uploaded anywhere.
+
+// Filenames and file contents are attacker-controlled in the sense that
+// matters here (someone drops a hostile .txt): only ever textContent.
+function say(text, bad) {
+  const el = $('dropmsg');
+  el.textContent = text;
+  el.classList.toggle('bad', !!bad);
+}
+
+function offerUndo(previous) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.id = 'undo';
+  btn.textContent = 'Undo';
+  btn.onclick = () => {
+    $('items').value = previous;
+    refreshCount();
+    say('Put your old list back.');
+    $('items').focus();
+  };
+  $('dropmsg').appendChild(document.createTextNode(' '));
+  $('dropmsg').appendChild(btn);
+}
+
+// Light validation only: enough to catch "you dropped a PDF" and "that file is
+// enormous", not enough to get in the way of a legitimate list.
+function loadText(text, name) {
+  text = text.replace(/^﻿/, '').replace(/\r\n?/g, '\n');
+
+  // Blob.text() decodes binary into U+FFFD rather than throwing, so this --
+  // plus the NUL check -- is what stands in for "is this actually text?".
+  const junk = (text.match(/[\0�]/g) || []).length;
+  if (junk > 2 || text.includes('\0')) {
+    say(`${name} doesn’t look like a plain text file.`, true);
+    return;
+  }
+
+  let lines = text.split('\n');
+  let trimmed = false;
+  if (lines.length > MAX_LINES) { lines = lines.slice(0, MAX_LINES); trimmed = true; }
+
+  const kept = lines.filter((s) => s.trim().length > 0);
+  if (kept.length === 0) {
+    say(`${name} has no lines in it.`, true);
+    return;
+  }
+
+  const previous = $('items').value;
+  $('items').value = kept.join('\n');
+  refreshCount();
+
+  const n = itemsFromBox().length;
+  say(`Loaded ${n} item${n === 1 ? '' : 's'} from ${name}.` +
+      (trimmed ? ` Only the first ${MAX_LINES} lines were read.` : ''));
+  if (previous.trim()) offerUndo(previous);
+}
+
+async function readFile(file) {
+  if (!file) return;
+  if (file.size > MAX_FILE_BYTES) {
+    say(`${file.name} is ${Math.round(file.size / 1024)} KB — too big. ` +
+        `Lists are expected to be under ${MAX_FILE_BYTES / 1024} KB.`, true);
+    return;
+  }
+  try {
+    // Deliberately loose about name and MIME type -- plenty of perfectly good
+    // text files arrive as application/octet-stream or with no extension at
+    // all. loadText() does the checking that actually matters.
+    loadText(await file.text(), file.name);
+  } catch {
+    // Directories land here too: they read as a zero-byte File that throws.
+    say(`Couldn’t read ${file.name}. Drop a single plain text file.`, true);
+  }
+}
+
 // ── the ranking loop ────────────────────────────────────────────────────────
 
 async function run() {
@@ -321,9 +404,65 @@ function renderResults(csv) {
 // ── wiring ──────────────────────────────────────────────────────────────────
 
 $('items').addEventListener('input', refreshCount);
-$('example').addEventListener('click', () => { $('items').value = EXAMPLE.join('\n'); refreshCount(); });
+$('example').addEventListener('click', () => {
+  $('items').value = EXAMPLE.join('\n');
+  refreshCount();
+  say(DROP_HELP);
+});
 $('start').addEventListener('click', run);
-$('again').addEventListener('click', () => { show('input'); refreshCount(); $('items').focus(); });
+$('again').addEventListener('click', () => { show('input'); refreshCount(); say(DROP_HELP); $('items').focus(); });
+
+// ── drag and drop ───────────────────────────────────────────────────────────
+
+// Without this, a file dropped anywhere the page isn't listening makes the
+// browser navigate away to it -- losing whatever was typed. Prevent the
+// default everywhere and let the drop zone opt back in.
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', (e) => e.preventDefault());
+
+const zone = $('dropzone');
+let depth = 0;   // dragenter/dragleave also fire for children; count, don't toggle
+
+function overOff() { depth = 0; zone.classList.remove('over'); }
+
+zone.addEventListener('dragenter', (e) => {
+  if (running || ![...e.dataTransfer.types].includes('Files')) return;
+  e.preventDefault();
+  depth++;
+  zone.classList.add('over');
+});
+zone.addEventListener('dragover', (e) => {
+  if (running || ![...e.dataTransfer.types].includes('Files')) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'copy';
+});
+zone.addEventListener('dragleave', () => { if (--depth <= 0) overOff(); });
+zone.addEventListener('drop', (e) => {
+  overOff();
+  if (running) return;
+  const files = e.dataTransfer.files;
+  if (!files || !files.length) return;   // dropped text: let the browser insert it
+  e.preventDefault();
+  const extra = files.length - 1;
+  readFile(files[0]).then(() => {
+    if (extra > 0) {
+      $('dropmsg').prepend(`${extra} other file${extra === 1 ? ' was' : 's were'} ignored. `);
+    }
+  });
+});
+
+$('pickfile').addEventListener('click', () => $('fileinput').click());
+$('fileinput').addEventListener('change', (e) => {
+  readFile(e.target.files[0]);
+  e.target.value = '';            // so picking the same file again still fires
+});
+
+// Pasting a file (rather than its contents) is how a lot of people move things
+// around, and costs three lines to support.
+document.addEventListener('paste', (e) => {
+  const file = e.clipboardData && e.clipboardData.files && e.clipboardData.files[0];
+  if (!running && file) { e.preventDefault(); readFile(file); }
+});
 $('copy').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(lastCsv); $('copy').textContent = 'Copied'; }
   catch { $('copy').textContent = 'Copy failed'; }

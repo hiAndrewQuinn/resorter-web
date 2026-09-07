@@ -100,6 +100,27 @@
   }
   footer { margin-top: 36px; color: var(--muted); font-size: .85rem; }
   footer a { color: inherit; }
+
+  /* drop target */
+  /* textarea is inline-block by default, which leaves a few px of descender
+     space in the wrapper and makes the overlay taller than the box. */
+  #dropzone { position: relative; }
+  #dropzone textarea { display: block; }
+  #dropzone.over::after {
+    content: "Drop your list here";
+    position: absolute; inset: 0; pointer-events: none;   /* must not eat dragleave */
+    display: flex; align-items: center; justify-content: center;
+    border: 2px dashed var(--accent); border-radius: 10px;
+    background: var(--bg);
+    background: color-mix(in srgb, var(--accent) 12%, var(--bg));
+    color: var(--accent); font-weight: 600;
+  }
+  #dropmsg { margin-left: 2px; }
+  #dropmsg.bad { color: var(--warn); }
+  #undo {
+    padding: 2px 8px; margin-left: 8px; font-size: .8rem; border-radius: 7px;
+    vertical-align: baseline;
+  }
 </style>
 </head>
 <body>
@@ -116,8 +137,15 @@
   <!-- ── input ───────────────────────────────────────────────────────── -->
   <section id="view-input" class="card">
     <label for="items">Your list — one item per line</label>
-    <textarea id="items" spellcheck="false" placeholder="Inky&#10;Pinky&#10;Blinky&#10;Clyde"></textarea>
-    <p class="hint" id="count">0 items</p>
+    <div id="dropzone">
+      <textarea id="items" spellcheck="false" placeholder="Inky&#10;Pinky&#10;Blinky&#10;Clyde"></textarea>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button type="button" id="pickfile">Choose a file…</button>
+      <p class="hint" id="count" style="margin:0">0 items</p>
+    </div>
+    <input type="file" id="fileinput" accept=".txt,.csv,.md,.list,text/plain,text/csv" hidden>
+    <p class="hint"><span id="dropmsg" role="status" aria-live="polite">Or drag a text file onto the box — it is read here in your browser and never uploaded.</span></p>
     <div class="row between" style="margin-top:16px">
       <div class="row">
         <label for="levels" style="margin:0;font-weight:500">Rate out of</label>

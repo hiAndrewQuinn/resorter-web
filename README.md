@@ -75,6 +75,10 @@ rather not track `main`.
 - First load pulls roughly 30–50 MB (R itself, plus `lme4`, `Matrix` and friends). It is
   cached afterwards, and you can start typing your list while it downloads.
 - At least 3 items. Duplicates are dropped.
+- You can drag a newline-delimited `.txt`, `.csv` or `.md` file onto the box instead of
+  typing, or use **Choose a file…**. The file is read in the page with `Blob.text()` and
+  never uploaded; there is no server to upload it to. Up to 1 MB and 5000 lines, and if
+  the box wasn't empty an **Undo** puts your old list back.
 - Item names can contain commas, quotes and emoji; the wire format between R and the page
   is length-prefixed precisely so that they can.
 - The number of questions is `n·log(n) + 1`, the same as the command-line tool. **Finish
