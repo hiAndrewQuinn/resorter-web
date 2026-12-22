@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ctext y='26' font-size='26'%3E%E2%86%95%EF%B8%8F%3C/text%3E%3C/svg%3E">
 <title>Resorter — rank a list by comparing two things at a time</title>
+<link rel="canonical" href="https://hiandrewquinn.github.io/resorter-web/">
 <meta name="description" content="Rank any list by answering 'which of these two?' a few times. Runs Gwern's resorter R script entirely in your browser. Nothing to install.">
 <!-- GitHub Pages can't send COOP/COEP headers, and webR's SharedArrayBuffer
      channel (the only one that supports blocking input) needs cross-origin
@@ -12,28 +13,25 @@
      first visit. These options are functions, not booleans -- see its source. -->
 <script>window.coi = { coepCredentialless: () => true, quiet: true };</script>
 <script src="coi-serviceworker.js"></script>
+<!-- quinn:head look -->
+<script src="quinn/theme.js?v=a254080f"></script>
+<link rel="stylesheet" href="quinn/look.css?v=a254080f">
+<!-- /quinn:head -->
 <style>
+  /* The colours and fonts come from quinn/look.css. */
   :root {
-    color-scheme: light dark;
-    --bg: #fbfaf8; --fg: #1a1a1a; --muted: #6b6b6b; --line: #e2ded8;
-    --card: #ffffff; --accent: #7c4dff; --accent-fg: #ffffff;
-    --ok: #2e7d32; --warn: #b45309; --shadow: 0 1px 2px rgba(0,0,0,.06), 0 8px 24px rgba(0,0,0,.05);
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #16151a; --fg: #ececf1; --muted: #9a97a5; --line: #2f2d38;
-      --card: #201f26; --accent: #a68bff; --accent-fg: #16151a;
-      --ok: #7bc47f; --warn: #e0a45e; --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.35);
-    }
+    --fg: var(--text); --muted: var(--dim); --line: var(--rule-soft); --card: var(--raised);
+    --accent: var(--link); --accent-fg: var(--bg); --ok: var(--code); --warn: var(--heading);
+    --shadow: none;
   }
   * { box-sizing: border-box; }
   body {
     margin: 0; background: var(--bg); color: var(--fg);
-    font: 16px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    font: 300 1.0625rem/1.55 var(--font-body);
     -webkit-text-size-adjust: 100%;
   }
-  .wrap { max-width: 720px; margin: 0 auto; padding: 32px 20px 80px; }
-  header h1 { font-size: 1.6rem; margin: 0 0 6px; letter-spacing: -.02em; }
+  .wrap { max-width: 720px; margin: 0 auto; padding: 0 20px 40px; }
+  header h1 { font: 700 1.9rem/1.2 var(--font-heading); color: var(--heading); margin: 28px 0 6px; }
   header p { margin: 0 0 24px; color: var(--muted); }
   header a { color: inherit; }
   .card {
@@ -45,17 +43,17 @@
   textarea {
     width: 100%; min-height: 190px; padding: 12px 14px; border-radius: 10px;
     border: 1px solid var(--line); background: var(--bg); color: var(--fg);
-    font: 15px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; resize: vertical;
+    font: 15px/1.5 var(--font-mono); resize: vertical;
   }
   textarea:focus-visible, select:focus-visible, button:focus-visible {
     outline: 2px solid var(--accent); outline-offset: 2px;
   }
   select { padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: inherit; }
-  button {
+  button:not(.q-theme) {
     font: inherit; cursor: pointer; border-radius: 10px; border: 1px solid var(--line);
     background: var(--card); color: var(--fg); padding: 10px 16px;
   }
-  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:hover:not(:disabled, .q-theme) { border-color: var(--accent); }
   button:disabled { opacity: .5; cursor: not-allowed; }
   button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); font-weight: 600; }
   .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
@@ -125,6 +123,17 @@
 </head>
 <body>
 <div class="wrap">
+  <!-- quinn:bar -->
+<nav class="q-bar" aria-label="Andrew Quinn's sites">
+  <a class="q-brand" href="https://andrew-quinn.me/">Andrew Quinn</a>
+  <a href="https://andrew-quinn.me/projects/">Projects</a>
+  <a href="https://andrew-quinn.me/#writing">Blog</a>
+  <a href="https://til.andrew-quinn.me/">TIL</a>
+  <a href="https://finnish.andrew-quinn.me/">Finnish tools</a>
+  <a href="https://andrew-quinn.me/about/">About</a>
+  <button type="button" class="q-theme" data-theme-toggle hidden></button>
+</nav>
+<!-- /quinn:bar -->
 
   <header>
     <h1>Resorter</h1>
@@ -211,6 +220,14 @@
     <a href="https://github.com/hiAndrewQuinn/resorter">resorter.r (unmodified)</a> ·
     <a href="https://docs.r-wasm.org/webr/latest/">R in the browser via webR</a>
   </footer>
+  <!-- quinn:foot -->
+<div class="q-foot">
+  <span>Made by <a href="https://andrew-quinn.me/">Andrew Quinn</a> in Finland</span>
+  <a href="https://github.com/hiAndrewQuinn">GitHub</a>
+  <a href="https://www.linkedin.com/in/heiandrewquinn/">LinkedIn</a>
+  <a href="https://x.com/hiAndrewQuinn">X</a>
+</div>
+<!-- /quinn:foot -->
 
 </div>
 <script type="module" src="app.js"></script>
